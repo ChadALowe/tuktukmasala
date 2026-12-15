@@ -1,0 +1,8 @@
+node_modules/
+qa.html
+*.jpg
+*.png
+upgrade.cjs
+core.js
+shell.html
+assemble.cjs

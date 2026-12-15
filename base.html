@@ -1,0 +1,37 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1,user-scalable=no"><title>Tuk Tuk Malala</title>
+<style>
+*{box-sizing:border-box}body{margin:0;overflow:hidden;background:#82d1ef;font:600 16px 'Segoe UI',sans-serif;color:white;user-select:none;touch-action:none}#view{position:absolute;inset:0}#ui{position:absolute;inset:0;pointer-events:none;background:linear-gradient(0deg,#05172375,transparent 26%)}button,.panel{pointer-events:auto;border:0;color:white;font:800 15px inherit;font-family:inherit;font-weight:800;background:#102436f5;border-radius:16px;padding:14px 20px;box-shadow:0 4px 0 #07162355}button{cursor:pointer;font-size:15px}button:hover{filter:brightness(1.22);transform:translateY(-2px)}button:disabled{opacity:.55}.gold{background:#ffbd25;color:#172637;box-shadow:0 5px #ce591e;font-size:18px}.mint{color:#66ebc0}b{color:#ffcb42}small{font-weight:800;letter-spacing:2px;font-size:11px;color:#ffca43}#top{position:absolute;right:3%;top:4%;display:flex;gap:9px;align-items:center}#brand{position:absolute;left:4%;top:7%;transform:rotate(-6deg) skew(-7deg);font:1000 clamp(42px,5.6vw,95px)/.85 'Arial Black',sans-serif;text-align:center;color:#fff5d6;-webkit-text-stroke:9px #102437;paint-order:stroke fill;filter:drop-shadow(0 6px #102437)}#brand span{color:#ffc32d;font-size:1.14em;display:block}#brand i{display:inline-block;background:#df4232;font:900 13px 'Segoe UI';letter-spacing:4px;padding:6px 15px;-webkit-text-stroke:0;border-radius:6px;vertical-align:middle}
+#order{position:absolute;left:3%;bottom:6%;width:min(345px,37vw);padding:23px}h2{font-size:26px;margin:6px 0}p{color:#c5d6df;margin:9px 0 17px;font-weight:500}#order button{width:100%}#task{position:absolute;top:4%;left:3%;max-width:40%}#prompt{position:absolute;bottom:7%;left:50%;transform:translateX(-50%);text-align:center}#map{position:absolute;bottom:4%;right:3%;border:5px solid #132a3b;border-radius:50%;width:min(19vw,200px);background:#132a3b}#map.big{width:min(75vh,75vw);top:50%;left:50%;transform:translate(-50%,-50%);border-radius:20px}#speed{position:absolute;bottom:5%;left:3%}#toast{position:absolute;left:50%;top:23%;transform:translateX(-50%);background:#b63824}#menu{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:min(485px,94vw);max-height:87vh;overflow:auto;padding:24px}#menu button{margin:4px;background:#274358}#menu .gold{background:#ffbf29}#touch{position:absolute;bottom:1%;width:100%;display:none;justify-content:space-between}#touch button{padding:13px;margin:2px}kbd{color:#152737;background:#ffca38;padding:3px 7px;border-radius:5px} [hidden]{display:none!important}
+@media(pointer:coarse){#touch{display:flex}#prompt,#speed,#map{bottom:20%}}
+@media(max-width:800px){body{font-size:12px}.panel,button,#order{padding:9px}#order{width:43vw}h2{font-size:18px}#top{gap:4px}button,.gold{font-size:12px}#brand{top:15%}#prompt{max-width:45%}}
+</style>
+<canvas id=view></canvas><div id=ui>
+<div id=brand>TUK TUK<span>MALALA</span><i>★ MASALAPUR ★</i></div>
+<div id=top><div class=panel id=cash></div><button id=garage>Garage</button><button id=help>☰</button></div>
+<div id=order class=panel></div><div hidden class=panel id=task></div><canvas hidden width=600 height=600 id=map></canvas><div hidden id=speed class=panel></div><div hidden id=prompt class=panel></div><div hidden id=toast class=panel></div>
+<div id=touch hidden></div><div id=menu hidden class=panel></div></div><script>GAMECODE</script>
+
+<!-- Three.js
+The MIT License
+
+Copyright © 2010-2026 three.js authors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+
+-->
