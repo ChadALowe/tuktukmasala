@@ -1,17 +1,25 @@
 {
   "dependencies": {
+    "cannon-es": "^0.20.0",
     "esbuild": "^0.28.2",
     "playwright-core": "^1.66.0",
     "three": "^0.187.0"
   },
   "devDependencies": {
-    "prettier": "^3.10.3"
+    "prettier": "^3.10.3",
+    "wrangler": "^4.173.1"
   },
   "name": "tuktukmasala",
   "private": true,
   "scripts": {
     "build": "node build.cjs",
     "start": "node build.cjs && node server.cjs",
-    "test": "node build.cjs && node test.cjs && node qa.cjs && node live-test.cjs"
-  }
+    "test": "node build.cjs && node physics-test.mjs && node test.cjs && node qa.cjs && node live-test.cjs && node input-test.cjs && node worker-test.cjs && node road-test.cjs",
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "test:worker": "node worker-test.cjs",
+    "test:road": "node road-test.cjs",
+    "test:performance": "node performance-test.cjs"
+  },
+  "type": "module"
 }

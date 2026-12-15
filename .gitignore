@@ -6,3 +6,10 @@ upgrade.cjs
 core.js
 shell.html
 assemble.cjs
+
+public/
+.wrangler/
+.dev.vars*
+.env*
+.scratch/
+road.html

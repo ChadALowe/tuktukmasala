@@ -5,18 +5,19 @@ let test =
   `
 window.test=()=>{
 function assert(q){if(!q)throw Error('failed '+state+' '+JSON.stringify(active())+' '+JSON.stringify(target()))}
+function act(k){press(k);for(let i=0;i<100&&actions.busy;i++)run(1);assert(!actions.busy)}
 function run(n,k){keys={[k]:true};for(let i=0;i<n;i++)update(.025);keys={}}
-run(1);$('start').click();run(37,'w');run(22,' ');press('e');console.log(shop,home,foot.x,foot.z)
-walkYaw=Math.atan2(foot.x-shop.x,foot.z-shop.z);run(round(dist(foot,shop)/.1),'w');press('f');assert(state==='load')
-walkYaw=Math.atan2(foot.x-rear().x,foot.z-rear().z);run(round(dist(foot,rear())/.1),'w');press('f');assert(state==='drive');press('e');assert(driving)
+run(1);$('start').click();run(37,'w');run(22,' ');act('e');console.log(shop,home,foot.x,foot.z)
+walkYaw=Math.atan2(foot.x-shop.x,foot.z-shop.z);run(round(dist(foot,shop)/.1),'w');act('f');assert(state==='load')
+walkYaw=Math.atan2(foot.x-rear().x,foot.z-rear().z);run(round(dist(foot,rear())/.1),'w');act('f');assert(state==='drive');act('e');assert(driving)
 run(35,'w');run(200);console.log('driven to',carpos.z)
-impact(33);assert(state==='lost');v=0;press('e');walkYaw=Math.atan2(foot.x-drop.x,foot.z-drop.z);run(round(dist(foot,drop)/.1),'w');press('f');press('f');assert(state==='drive');press('e')
+impact(33);run(16);assert(state==='lost');v=0;act('e');walkYaw=Math.atan2(foot.x-drop.x,foot.z-drop.z);run(round(dist(foot,drop)/.1),'w');act('f');act('f');assert(state==='drive');act('e')
 for(let i=0;i<2000&&carpos.z>home.z+2;i++)run(1,v<5?'w':'')
-run(30,' ');press('e');press('f');assert(state==='carry');walkYaw=Math.atan2(foot.x-home.x,foot.z-home.z);run(round(dist(foot,home)/.1),'w');press('f');assert(state==='result'&&save.n===1);console.log('success',save.cash)
+run(30,' ');act('e');act('f');assert(state==='carry');walkYaw=Math.atan2(foot.x-home.x,foot.z-home.z);run(round(dist(foot,home)/.1),'w');act('f');assert(state==='result'&&save.n===1);console.log('success',save.cash)
 $('next').click();garage();[...$('menu').querySelectorAll('button')].find(b=>b.textContent.startsWith('Engine')).click();assert(JSON.parse(localStorage.malala1).engine===1);close();$('start').click();state='drive';left=.01;run(1);assert(state==='result');console.log('timeout passed')
 for(let i=0;i<15;i++){
 menu();orderNo=i;offer();$('start').click();assert(mode===modes[i]);driving=false
-function go(p){foot.set(p.x,0,p.z);interact('f')}
+function go(p){foot.set(p.x,0,p.z);act('f')}
 go(shop);go(rear());if(secondShop||state==='pickup'){go(shop);go(rear())}assert(state==='drive')
 if(i===13){elapsed=9;update(.01);assert(stage===1)}
 go(rear());go(home);if(state==='drive'){go(rear());go(home)}
@@ -44,6 +45,12 @@ let code = require("esbuild").buildSync({
 }).outputFiles[0].text;
 fs.writeFileSync(
   "qa.html",
-  fs.readFileSync("base.html", "utf8").replace("GAMECODE", () => code),
+  fs
+    .readFileSync("base.html", "utf8")
+    .replace(
+      "</style>",
+      () => fs.readFileSync("responsive.css", "utf8") + "</style>",
+    )
+    .replace("GAMECODE", () => code),
 );
 require("./test.cjs")("qa.html", (page) => page.evaluate(() => window.test()));

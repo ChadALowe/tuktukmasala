@@ -1,0 +1,161 @@
+button:focus-visible {
+  outline: 3px solid #66ebc0;
+  outline-offset: 3px;
+}
+@media (pointer: coarse) {
+  #touch {
+    justify-content: space-evenly;
+    bottom: max(6px, env(safe-area-inset-bottom));
+    padding: 0 2px;
+  }
+  #touch button {
+    font-size: 13px;
+    min-width: 43px;
+    height: 46px;
+    padding: 3px 7px;
+    margin: 0;
+  }
+  #prompt {
+    bottom: 65px;
+    max-width: 35vw;
+  }
+  #speed {
+    bottom: 64px;
+    font-size: 11px;
+    line-height: 1.25;
+  }
+  #speed small {
+    font-size: 10px;
+    letter-spacing: 1px;
+  }
+  #map {
+    width: min(19vw, 115px);
+    bottom: 64px;
+  }
+  #top button {
+    height: 40px;
+  }
+  #task {
+    top: 53px;
+  }
+  #menu {
+    max-height: 95dvh;
+    overscroll-behavior: contain;
+  }
+  #menu button {
+    min-height: 41px;
+  }
+  #showroom {
+    max-height: 28dvh;
+    object-fit: contain;
+    background: #284556;
+  }
+  #toast {
+    top: 33%;
+    max-width: 62vw;
+    z-index: 1;
+  }
+}
+@media (max-width: 665px) {
+  #top {
+    top: 7px;
+    width: calc(100% - 16px);
+    right: 8px;
+    justify-content: flex-end;
+  }
+  #cash {
+    margin-right: auto;
+  }
+  #top .panel,
+  #top button {
+    padding: 9px 7px;
+  }
+  #task {
+    top: 57px;
+    left: 8px;
+    max-width: 75vw;
+  }
+  #order {
+    left: 5%;
+    width: 90%;
+    bottom: 5%;
+    padding: 16px;
+  }
+  #brand {
+    top: 12%;
+    font-size: clamp(40px, 12vw, 56px);
+  }
+  #prompt {
+    bottom: 68px;
+    max-width: 95vw;
+    white-space: nowrap;
+  }
+  #speed {
+    bottom: 121px;
+    left: 8px;
+    max-width: 65vw;
+    font-size: 11px;
+  }
+  #speed small {
+    font-size: 10px;
+  }
+  #map:not(.big) {
+    bottom: 120px;
+    width: 22vw;
+  }
+  #touch {
+    display: grid;
+    grid-template-columns: repeat(8, 1fr);
+    gap: 2px;
+    padding: 0 3px;
+  }
+  #touch button {
+    border-radius: 11px;
+    padding: 0;
+    min-width: 0;
+    height: 48px;
+    font-size: 12px;
+  }
+  #touch [data-control=" "] {
+    font-size: 11px;
+  }
+  #touch [data-control="f"] {
+    background: #ffbd25;
+    color: #102436;
+  }
+  #menu {
+    padding: 14px;
+  }
+}
+@media (max-height: 450px) and (orientation: landscape) {
+  #task {
+    top: 7px;
+    max-width: 43vw;
+  }
+  #speed {
+    max-width: 31vw;
+    font-size: 10px;
+    bottom: 63px;
+  }
+  #prompt {
+    bottom: 61px;
+  }
+  #order {
+    max-height: 63vh;
+    width: 39vw;
+    bottom: 4%;
+  }
+  #order p {
+    margin: 5px 0;
+  }
+  #brand {
+    top: 4%;
+    font-size: 32px;
+  }
+  #menu {
+    max-height: 96dvh;
+  }
+  #map:not(.big) {
+    width: 25vh;
+  }
+}

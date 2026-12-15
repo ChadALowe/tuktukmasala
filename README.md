@@ -1,31 +1,53 @@
 # Tuk Tuk Malala
 
-Open **index.html** in Edge or Chrome with WebGL2 enabled for the offline game. The file bundles the engine, artwork and audio synthesis. Browser storage holds your career. Changing browser, host or file location can create a separate save.
+Drive an auto-rickshaw through Masalapur, collect food on foot and deliver it before the timer runs out. The game runs in WebGL2. Each browser profile and origin has a separate career.
 
-## First delivery
+## Cloudflare Workers
 
-1. Accept the order. The first counter is on the left. Stop with Space, press E to get out and walk towards the marker with W. Use A and D to turn.
-2. Use F to collect the food. Return to the rear tray, press F to load, optionally spend two seconds securing it with X, then press E nearby to drive.
-3. Follow the gold route. Slow below 20 km/h for potholes and bumps. If the food falls off, retrieve it on foot with F and load it again.
-4. Stop by the marked door. E exits, F unloads, and F at the customer hands over the food.
+The repository root is the project root. The Worker serves a browser build from `public/` and connects drivers to a Durable Object over WebSockets. The SQLite migration in `wrangler.jsonc` creates the leaderboard store on first deployment.
 
-Use Tab for orders, upgrades, fleet, service, clothing, challenges, company management and multiplayer. Escape pauses solo play. Other controls include Shift to run, Space to jump on foot, H for horn, L for lights, P for a photo of Moti, C for cameras, R to recover and M for the larger map. Drag to look around. Touch buttons and standard gamepad input are included. On a controller use the left stick, triggers, A to handle food, X to exit, B to brake and Y for cameras.
+- With Workers Builds, select the **main** branch and root directory. Use Node 22.19+ or 24 and install dependencies from the lockfile. Use `npm run build` for the build command and `npm run deploy` for the deploy command. Wrangler also runs the build automatically when invoked directly.
+- From an authenticated workstation, `npm ci` followed by `npm run deploy` builds and deploys the same project. Change the Worker name in `wrangler.jsonc` first if using a different service name.
+- For a local Worker preview use `npm ci` and `npm run dev`. For a local packaging check use `npx wrangler deploy --dry-run`. The static asset directory contains only the game. Uploading the single offline HTML does not install the Worker.
+- To check a deployment, open its HTTPS URL in two separate browser profiles. In each, select **Phone → Multiplayer → Find public match**. Check that the same room number appears. Refresh the lobby roster, then join split catering from both order screens or start and join a race inside the seven-second countdown.
 
-## Play together
+Public matchmaking is opt-in. Each room has 16 slots. A browser-generated secret identifies the score record. The server stores its hash, a display name, total points and delivery count. The top 20 names and scores are public. Clearing browser storage loses access to that record. Use a nickname. Scores survive disconnection. Live rounds, votes and room membership are transient.
 
-Install Node.js 22 or newer. In the extracted folder run `node server.cjs`. No dependencies are needed for the prebuilt game. Open [localhost](http://127.0.0.1:8787/) in two separate browser profiles for two independent careers. In Phone → Multiplayer choose a driver name. Start and join a race within seven seconds, or join split catering in both sessions while on the order screen.
+The public service has one coordinating Durable Object with separate rooms. A score requires a pickup event, vehicle travel and a handoff. The Worker calculates online points separately from career rupees. Client motion remains browser-simulated. The service is intended for casual play. Check usage and rate limits before promoting a large public event.
 
-For friends on a trusted local network, set HOST to the host machine's LAN IP address before running the server. Open that address on port 8787 on each device. PORT can override the port. The default binds to loopback only. Stop with Ctrl+C.
+## Offline and LAN
 
-The local server accepts up to 16 sessions. Race time keeps moving when menus are open. Driver positions, names, vehicle paint, company, scores and votes are shared with the other participants. The server uses session memory and trusts browser results. Use trusted participants. There is no hosted matchmaking, identity verification or persistent online leaderboard.
+Open **index.html** for the standalone game. Engine, physics, artwork and sound generation are bundled.
+
+Run `node server.cjs` with Node 22 or later for local multiplayer with the prebuilt game. Open [localhost](http://127.0.0.1:8787/) in two browser profiles. Set HOST to a LAN address and PORT to change the listener. This server trusts participants and keeps session scores in memory. Use the Worker for public matchmaking. Stop the local server with Ctrl+C.
+
+## First order
+
+1. Accept the job. Stop at the striped counter on the left. Press E to get out. W and S move, A and D turn. F collects food.
+2. Carry the order to the rear tray. Press F to load, X to spend two seconds securing it, then E to drive.
+3. Follow the gold route. Slow to about 20 km/h before bumps. Collect dropped food on foot with F and reload it.
+4. At the destination, stop with Space, exit with E and unload with F. Walk to the customer and press F to hand over the order.
+
+| Action | Keyboard | Standard gamepad |
+|---|---|---|
+| Move and steer | WASD or arrows | Left stick and triggers |
+| Accept / handle food | Enter / F | A |
+| Enter and exit | E | X |
+| Brake / jump | Space | B |
+| Run | Shift | Left stick click |
+| Camera / look | C / drag | Y / right stick while driving |
+| Phone / pause | Tab / Esc | View / Menu |
+| Map / horn | M / H | Left / right bumper |
+| Lights / recover | L / R | D-pad up / down |
+| Straps / photo | X / P | D-pad left / right |
+
+Use D-pad and A in menus. Touch controls adapt to driving or walking. The phone also contains the camera, horn, straps and photo actions.
 
 ## Development
 
-Run `npm ci` and `npm run build` to regenerate index.html. Run `npm start` to rebuild and start the server. Run `npm test` with Microsoft Edge installed. The browser tests use loopback port 18117. The tests generate qa.html and test.jpg locally.
+Run `npm ci`, then `npm run build`. Run `npm start` to rebuild and start the LAN server. The Worker uses `worker.mjs`, the Node server uses `server.cjs`, and both share `room.cjs`. The WebSocket client is in `transport.js`.
 
-- game.js contains the Three.js world, vehicle and character models, controls, career and network client.
-- base.html contains the UI shell, styles and Three.js licence.
-- server.cjs serves the built page and coordinates multiplayer.
-- test.cjs checks the compiled page. qa.cjs runs deterministic simulation checks. live-test.cjs checks server events and two connected browsers.
+The full `npm test` needs Edge and free loopback ports 18117 and 18549. The simulation suite uses an instrumented browser build. Run `npm run test:worker`, `npm run test:road` or `npm run test:performance` for individual checks. The performance benchmark is separate from pass/fail tests.
 
-See [PHASES.md](PHASES.md) for scope and test coverage.
+[Phase-by-phase features and verification](PHASES.md)
+

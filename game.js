@@ -155,13 +155,23 @@ function person(p, i = 0) {
     arms = [];
   for (let s of [-1, 1]) {
     let leg = group(body, s * 0.12, 0.75, 0);
-    box(leg, pickLeg(i), 0, -0.35, 0, 0.19, 0.68, 0.24);
+    box(leg, pickLeg(i), 0, -0.18, 0, 0.19, 0.36, 0.24);
     box(leg, black, 0, -0.69, -0.035, 0.2, 0.11, 0.32);
-    if (i) bake(leg);
+    leg.knee = group(leg, 0, -0.35, 0);
+    leg.shin = box(leg.knee, pickLeg(i), 0, -0.157, 0, 0.177, 0.342, 0.206);
+    leg.knee.add(leg.children[1]);
+    leg.knee.children[1].position.y += 0.35;
+    if (i) {
+      bake(leg);
+      bake(leg.knee);
+    }
     legs.push(leg);
     let a = group(body, s * 0.304, 1.24, 0);
     box(a, shirt, 0, -0.126, 0, 0.15, 0.28, 0.24);
-    box(a, skin, 0, -0.415, 0, 0.13, 0.36, 0.15);
+    a.elbow = group(a, 0, -0.258, 0);
+    a.lower = box(a.elbow, skin, 0, -0.15, 0, 0.133, 0.31, 0.153);
+    a.hand = orb(a.elbow, skin, 0, -0.321, 0, 0.135, 0.161, 0.156);
+    if (i) bake(a.elbow);
     if (i) bake(a);
     arms.push(a);
   }
@@ -179,7 +189,9 @@ function person(p, i = 0) {
   g.walk = (v, t, carry) => {
     legs.forEach((l, j) => {
       l.rotation.x = sin(t * 10 + j * PI) * v * 0.57;
-      arms[j].rotation.x = carry ? 1.25 : -l.rotation.x;
+      l.knee.rotation.x = -v * 0.77 * max(0, sin(t * 10 + j * PI - 0.83));
+      arms[j].elbow.rotation.x = carry ? 0.57 : 0.18 + v * 0.26;
+      arms[j].rotation.x = carry ? 1.19 : -l.rotation.x;
     });
     body.position.y = abs(sin(t * 10)) * v * 0.045;
   };
@@ -287,7 +299,11 @@ let shops = [],
     "CHAI & CHAAT",
     "BIRYANI BROS",
   ];
-box(ground, 0x595861, 0, -0.16, 0, 2300, 0.32, 2300);
+const asphalt = new T.MeshStandardMaterial({
+  color: 0x56555c,
+  roughness: 0.96,
+});
+box(ground, asphalt, 0, -0.16, 0, 2300, 0.32, 2300);
 for (let a of roads)
   for (let k = -1; k <= 1; k += 2) {
     let g = group(ground);
@@ -313,6 +329,7 @@ function tree(g, x, z) {
       3,
     );
 }
+const blocks = [];
 function block(x, z) {
   let root = group(scene, x, 0, z);
   box(root, 0xc4ada1, 0, 0.072, 0, 30, 0.145, 30);
@@ -451,6 +468,12 @@ function block(x, z) {
     bake(g);
   }
   bake(root);
+  root.updateMatrixWorld(true);
+  root.traverse((o) => {
+    o.matrixAutoUpdate = false;
+    o.matrixWorldAutoUpdate = false;
+  });
+  blocks.push(root);
 }
 // Consolidate static architecture without losing vertex colours
 for (let x of [-63, -21, 21, 63]) for (let z of [-63, -21, 21, 63]) block(x, z);
@@ -657,10 +680,12 @@ let state = "offer",
   dark = false,
   toastTime = 0,
   paused = () => !$("menu").hidden;
-let audio, engine, gain;
+import { soundtrack } from "./ambience.js";
+let audio, engine, gain, mixer;
 function sound() {
   if (!audio) {
     audio = new AudioContext();
+    mixer = soundtrack(audio);
     engine = audio.createOscillator();
     engine.type = "triangle";
     gain = audio.createGain();
@@ -760,6 +785,15 @@ const meals = [
 ];
 const today = () => new Date().toLocaleDateString("en-CA");
 const defaults = {
+  finish: 0,
+  pattern: 0,
+  mirror: 0,
+  tassel: 0,
+  tyre: 0,
+  ornament: 0,
+  watch: 0,
+  costume: 0,
+  ownedStyles: [],
   gear: 0,
   brakes: 0,
   tyres: 0,
@@ -839,7 +873,12 @@ let extraStop = null,
   world = { players: [], team: 0 },
   teamCycle = null,
   netBusy = false;
-const uid = Math.random().toString(36).slice(2, 14),
+import { connectLive } from "./transport.js";
+const worker =
+  document.querySelector("meta[name=masalalive]")?.content === "worker";
+let live = null;
+const events = [];
+let uid = Math.random().toString(36).slice(2, 14),
   online = !!document.querySelector("meta[name=masalalive]"),
   peers = new Map();
 let optionsPane = document.createElement("button");
@@ -1074,6 +1113,15 @@ function settings() {
     onresize();
     settings();
   });
+  row(
+    "Frame rate " +
+      currentFPS +
+      " FPS • " +
+      renderer.domElement.width +
+      " × " +
+      renderer.domElement.height +
+      " internal resolution",
+  );
   row("Weather");
   for (let w of [
     "Sunny",
@@ -1145,6 +1193,7 @@ function garage() {
         (save.n < levels[i] ? " 🔒 " + levels[i] : ""),
       () => {
         save.ride = i;
+        dress();
         persist();
         garage();
       },
@@ -1228,15 +1277,74 @@ function lobby() {
     return;
   }
   textField("nick", "Driver name");
+  if (worker) {
+    if (!live) {
+      row(
+        "Join a public room of up to 16 players. Your driver name, movement, company and paint are shared. Scores and names stay on the leaderboard. A private browser key identifies your career.",
+      );
+      button(
+        "Find public match",
+        () => {
+          live = connectLive(
+            ({ hello, room }) => {
+              uid = hello;
+              world.room = room;
+              note("Joined room " + room);
+              if ($("matchStatus")) lobby();
+            },
+            () => {
+              live = null;
+              for (let p of peers.values()) scene.remove(p.car, p.walk);
+              peers.clear();
+              world = { players: [], team: 0 };
+              teamCycle = null;
+              events.length = 0;
+              racing = coJob = false;
+              note("Disconnected");
+              if ($("matchStatus")) lobby();
+            },
+          );
+          lobby();
+        },
+        false,
+        true,
+      );
+      back();
+      return;
+    }
+    row(
+      live.ready
+        ? "Public room " + world.room + " • " + world.players.length + "/16"
+        : "Finding drivers…",
+    ).id = "matchStatus";
+    button("Leave public room", () => {
+      live.close();
+      close();
+    });
+    if (!live.ready) {
+      back();
+      return;
+    }
+    if (world.leaders?.length)
+      row(
+        "All-time leaders • online points<br>" +
+          world.leaders
+            .map(
+              (p, i) => i + 1 + ". " + safe(p.name) + " • " + p.earned + " pts",
+            )
+            .join("<br>"),
+      );
+  }
   row(
-    "Live earnings　•　Tap another driver to vote for their auto. The crown goes to the most votes.",
+    (worker ? "Online points" : "Live earnings") +
+      "　•　Tap another driver to vote for their auto. The crown goes to the most votes.",
   );
   let best = max(0, ...world.players.map((p) => p.votes));
   for (let p of [...world.players].sort((a, b) => b.score - a.score))
     button(
       (p.votes && p.votes === best ? "♛ " : "") +
         safe(p.name) +
-        "　₹" +
+        (worker ? "　Pts " : "　₹") +
         p.score +
         "　♥ " +
         p.votes,
@@ -1300,30 +1408,42 @@ function lobby() {
   back();
 }
 async function sync() {
-  if (netBusy || !online) return;
+  if (netBusy || !online || (worker && !live?.ready)) return;
   netBusy = true;
   let event = netEvent;
   netEvent = "";
   try {
-    let res = await fetch("/sync", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        id: uid,
-        x: active().x,
-        z: active().z,
-        r: driving ? yaw : walkYaw,
-        walk: !driving,
-        company: save.office ? save.company : "",
-        name: save.nick,
-        coat: save.coat,
-        event,
-        points: netPoints,
-        vote: netVote,
-      }),
-    });
-    if (!res.ok) throw Error();
-    world = await res.json();
+    let packet = {
+      id: uid,
+      x: active().x,
+      z: active().z,
+      r: driving ? yaw : walkYaw,
+      walk: !driving,
+      company: save.office ? save.company : "",
+      name: save.nick,
+      coat: save.coat,
+      event,
+      points: netPoints,
+      vote: netVote,
+    };
+    if (worker) {
+      if (event) events.push({ event, walk: packet.walk });
+      Object.assign(packet, events.shift() || {});
+      world = await live.send(packet);
+      sharedSeconds = world.clock * 0.001;
+      if ($("matchStatus"))
+        $("matchStatus").textContent =
+          "Public room " + world.room + " • " + world.players.length + "/16";
+      if (world.error) note(world.error);
+    } else {
+      let res = await fetch("/sync", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(packet),
+      });
+      if (!res.ok) throw Error();
+      world = await res.json();
+    }
     sharedMission(world.catering);
     if (teamCycle !== null && world.cycle > teamCycle) {
       save.cash += 200;
@@ -1395,7 +1515,7 @@ async function sync() {
     netBusy = false;
   }
 }
-if (online) setInterval(sync, 135);
+if (online) setInterval(sync, worker ? 180 : 135);
 
 const outfit = group(driver),
   livery = group(tuk.body),
@@ -1410,6 +1530,21 @@ function clearStyle(g) {
     if (child.material === mergedMat) child.geometry.dispose();
   g.clear();
 }
+const finishes = [
+  mergedMat,
+  new T.MeshStandardMaterial({
+    vertexColors: true,
+    metalness: 0.39,
+    roughness: 0.23,
+  }),
+  new T.MeshPhysicalMaterial({
+    vertexColors: true,
+    clearcoat: 1,
+    iridescence: 1,
+    roughness: 0.21,
+  }),
+];
+const watch = cyl(driver.arms[0].elbow, yellow, 0, -0.248, 0, 0.191, 0.066);
 function dress() {
   clearStyle(outfit);
   clearStyle(livery);
@@ -1450,9 +1585,14 @@ function dress() {
     );
     orb(a, skin, s * 0.209, 1.49, 0, 0.079, 0.12, 0.102);
     driver.legs[s < 0 ? 0 : 1].children[0].material = mat(dyes[save.trousers]);
-    driver.legs[s < 0 ? 0 : 1].children[1].material = mat(dyes[save.shoes]);
+    driver.legs[s < 0 ? 0 : 1].shin.material = mat(dyes[save.trousers]);
+    driver.legs[s < 0 ? 0 : 1].knee.children[1].material = mat(
+      dyes[save.shoes],
+    );
     driver.arms[s < 0 ? 0 : 1].children[0].material = driver.top.material;
-    driver.arms[s < 0 ? 0 : 1].children[1].material = mat(skin);
+    driver.arms[s < 0 ? 0 : 1].lower.material = driver.arms[
+      s < 0 ? 0 : 1
+    ].hand.material = mat(skin);
   }
   if (save.pack) box(a, dyes[save.pack], 0, 1.04, 0.225, 0.47, 0.6, 0.24);
   if (save.style === 1)
@@ -1498,6 +1638,86 @@ function dress() {
           0.76,
         );
   }
+  // Body accents and the prestige sets are rebuilt with each wardrobe change.
+  let shell = tuk.body.children.find(
+    (o) => o.geometry?.attributes.color === original,
+  );
+  shell.material = finishes[save.finish];
+  watch.visible = !!save.watch;
+  watch.material = mat(dyes[save.watch]);
+  if (save.costume === 1) {
+    cyl(a, white, 0, 1.96, 0, 0.49, 0.31);
+    orb(a, white, 0, 2.12, 0, 0.68, 0.27, 0.55);
+  }
+  if (save.costume === 2) {
+    cyl(a, yellow, 0, 1.9, 0, 0.56, 0.17);
+    for (let j = 0; j < 7; j++)
+      orb(
+        a,
+        red,
+        sin(j * 0.897) * 0.25,
+        2,
+        cos(j * 0.897) * 0.25,
+        0.12,
+        0.17,
+        0.12,
+      );
+  }
+  for (let side of [-1, 1]) {
+    if (save.tyre)
+      cyl(
+        b,
+        dyes[save.tyre],
+        side * 0.969,
+        0.34,
+        0.94,
+        0.558,
+        0.023,
+      ).rotation.z = PI / 2;
+    if (save.mirror)
+      orb(
+        b,
+        dyes[save.mirror],
+        side * 1.214,
+        1.71,
+        -1.057,
+        0.285,
+        0.349,
+        0.107,
+      );
+    if (save.tassel)
+      for (let j = 0; j < 5; j++)
+        cyl(
+          b,
+          dyes[save.tassel],
+          side * (0.55 + j * 0.085),
+          1.9,
+          1.56,
+          0.037,
+          0.26 + 0.07 * cos(j),
+        );
+    if (save.pattern)
+      for (let j = 0; j < 9; j++)
+        box(
+          b,
+          dyes[save.pattern],
+          side * 0.985,
+          0.823,
+          0.26 + j * 0.137,
+          0.024,
+          0.102,
+          0.102,
+        ).rotation.x = 0.78;
+    if (save.ride === 5)
+      box(b, 0x194570, side * 0.91, 1.61, -0.34, 0.022, 0.91, 1.62);
+    if (save.ride === 6)
+      box(b, 0x60edce, side * 0.944, 1.26, 0.6, 0.13, 0.09, 1.46);
+    if (save.ride === 7)
+      for (let j = 0; j < 6; j++)
+        orb(b, yellow, side * 0.96, 0.77, 0.25 + j * 0.167, 0.12, 0.13, 0.12);
+  }
+  if (save.ride === 3) box(b, red, 0, 2.346, 0.4, 0.54, 0.17, 1.2);
+  if (save.ride === 4) orb(b, 0x59b7bb, 0, 2.17, 0, 2.14, 0.36, 2.62);
   if (save.ride === 8)
     for (let s of [-1, 1])
       box(b, yellow, s * 0.963, 0.82, 0.836, 0.062, 0.7, 1.31);
@@ -1516,6 +1736,7 @@ function custom(human) {
   previewing = human ? "human" : "auto";
   const fields = human
     ? {
+        watch: ["Watch", labelsFor],
         body: ["Build", ["Slim", "Regular", "Broad"]],
         face: ["Face", ["Oval", "Round", "Wide"]],
         skin: ["Skin", ["Umber", "Sienna", "Copper", "Honey", "Walnut"]],
@@ -1538,6 +1759,12 @@ function custom(human) {
           "Paint",
           ["Emerald", "Chilli", "Ocean", "Mango", "Berry", "Midnight"],
         ],
+        finish: ["Finish", ["Satin", "Metallic", "Pearl"]],
+        pattern: ["Pattern", labelsFor],
+        mirror: ["Mirrors", labelsFor],
+        tyre: ["Tyres", labelsFor],
+        tassel: ["Tassels", labelsFor],
+        ornament: ["Dashboard", labelsFor],
         trim: ["Chrome", labelsFor],
         roofStyle: ["Roof", labelsFor],
         wheels: ["Rims", labelsFor],
@@ -1560,6 +1787,35 @@ function custom(human) {
       $("menu").scrollTop = y;
     });
   if (!human) textField("plate", "Registration", dress);
+  else {
+    row("Special outfits");
+    for (let [id, label] of [
+      "Everyday",
+      "Head chef",
+      "Royal courier",
+    ].entries()) {
+      const apply = () => {
+        save.costume = id;
+        dress();
+        persist();
+        custom(true);
+      };
+      if (id === 0 || save.ownedStyles.includes(id))
+        button(label, apply, false, id === save.costume);
+      else
+        buy(
+          label + " • " + id * 2 + " jobs",
+          id * 125,
+          () => {
+            save.ownedStyles.push(id);
+            save.costume = id;
+            dress();
+          },
+          () => custom(true),
+          save.n < id * 2,
+        );
+    }
+  }
   back(garage);
 }
 let studio = new T.Scene(),
@@ -1769,7 +2025,14 @@ let chatAt = 0,
   trafficEvent = "",
   rainLevel = 0;
 function city(dt, q) {
-  dayTime = (dayTime + dt * 0.026) % 24;
+  const t = worldTime();
+  dayTime = live?.ready ? (9 + t * 0.026) % 24 : (dayTime + dt * 0.026) % 24;
+  if (live?.ready && !racing) {
+    let preset = ["Sunny", "Cloudy", "Dust", "Rain", "Mist", "Thunder"][
+      Math.floor(t / 130) % 6
+    ];
+    if (weather !== preset && mode !== "Monsoon") setWeather(preset);
+  }
   dark = dayTime >= 19 || dayTime < 6;
   let f = t % 54;
   train.position.set(-60, 0, 110 - f * 13);
@@ -1783,7 +2046,7 @@ function city(dt, q) {
     "Market day",
     "Street cricket",
     "Roadworks",
-  ][Math.floor(t / 85 + orderNo) % 6];
+  ][Math.floor(t / 85 + (live?.ready ? 0 : orderNo)) % 6];
   festival.visible = celebration === "Diwali" || celebration === "Holi" || dark;
   procession.visible = celebration === "Wedding parade";
   procession.position.set(42, 0, ((t * 1.22) % 150) - 75);
@@ -1843,29 +2106,35 @@ function city(dt, q) {
       }
     }
   }
-  if (t > radioAt && audio && !muted) {
-    radioAt = t + [1.7, 0.24, 0.18, 0.36][save.radio];
-    stepIndex++;
-    if (save.radio) {
-      let p = [
-        [0],
-        [0, 2, 3, 7, 10, 7, 5, 2],
-        [0, 4, 7, 12, 7, 4, 9, 4],
-        [0, 1, 5, 7, 8, 7, 5, 1],
-      ][save.radio][stepIndex % 8];
-      beep((save.radio === 3 ? 392 : 220) * 2 ** (p / 12), 0.32);
-      if (stepIndex % 2 === 0) beep(87, 0.14);
-    } else if (
-      actors.some((a) => a.type === "car" && dist(a.g.position, q) < 12) &&
-      stepIndex % 3 === 0
+  if (mixer && t > radioAt) {
+    radioAt = t + 0.085;
+    const nearby = actors.filter(
+      (a) => a.type === "walk" && dist(q, a.g.position) < 10,
+    ).length;
+    mixer({
+      silent: muted,
+      velocity: abs(v),
+      people: nearby,
+      wet: rain,
+      kitchen: max(0, 1 - min(...shops.map((s) => dist(s, q))) / 13),
+      station: save.radio,
+    });
+    if (
+      !muted &&
+      stepIndex++ % 37 === 0 &&
+      actors.some((a) => a.type === "car" && dist(a.g.position, q) < 13)
     )
-      beep(325, 0.22);
+      beep(325, 0.18);
   }
   if (weather === "Thunder" && t % 17 < 0.05) beep(52, 0.91);
 }
 
 function award(label) {
-  if (!save.badges.includes(label)) save.badges.push(label);
+  if (!save.badges.includes(label)) {
+    save.badges.push(label);
+    note("Badge unlocked • " + label);
+    persist();
+  }
 }
 function specialistVehicle(i) {
   let g = group(),
@@ -2008,6 +2277,19 @@ function streetscape() {
   }
 }
 streetscape();
+import { assignRoute, locate } from "./routes.js";
+actors.forEach(assignRoute);
+const employees = Array.from({ length: 6 }, (_, i) => {
+  let g = auto(scene, true);
+  sign(g, "COURIER " + (i + 1), 0, 2.6, 0, 1.89, 0.42);
+  let a = { type: "car", v: 6.4 + i * 0.31, phase: i + 1, g };
+  assignRoute(a, i + 31);
+  return a;
+});
+let sharedSeconds = 0;
+function worldTime() {
+  return live?.ready && world.clock !== undefined ? sharedSeconds : t;
+}
 let roadworks = group(scene, 21, 0, 42),
   cricket = group(scene, 0, 0, -42);
 for (let j = 0; j < 6; j++) {
@@ -2104,9 +2386,13 @@ function environment(dt, q) {
 
 const allRoads = Array.from({ length: 49 }, (_, i) => (i - 24) * 42);
 const outerStops = [],
-  chunks = new Map(),
-  templates = [];
-function createTile(i) {
+  chunks = new Map();
+function createTile(i, tx, tz) {
+  let savedSeed = seed;
+  seed =
+    (((Math.imul(tx + 1600, 73856093) ^ Math.imul(tz + 1600, 19349663)) >>> 0) %
+      2147483646) +
+    1;
   let g = new T.Group(),
     farm = i < 4,
     office = i === 6 || i === 7;
@@ -2116,9 +2402,18 @@ function createTile(i) {
     box(g, white, 21, 0.009, x, 0.098, 0.013, 1.72);
   }
   if (farm) {
-    for (let x = -12; x < 12; x += 2)
-      box(g, x % 4 ? 0xaeb635 : 0xc8b646, x, 0.33, -5, 1.42, 0.44, 15);
-    for (let j = 0; j < 5; j++) {
+    for (let x = -12; x < 12; x += 1.4 + rand() * 1.4)
+      box(
+        g,
+        pick([0x709237, 0xaeb635, 0x987744, 0xefbe5b]),
+        x,
+        0.33,
+        -5,
+        1.42,
+        0.44,
+        15,
+      );
+    for (let j = 0; j < 3 + rand() * 3; j++) {
       cyl(g, wood, j * 5 - 10, 1.83, -11, 0.28, 3.65);
       orb(g, 0x378045, j * 5 - 10, 4, -11, 4.3, 4.43, 4.33);
     }
@@ -2128,7 +2423,9 @@ function createTile(i) {
         -s * 0.35;
   } else {
     for (let x of [-8, 7]) {
-      let h = office ? 26 : 8 + (i % 4) * 2;
+      let h = office
+        ? 19 + 3 * Math.floor(rand() * 6)
+        : 7 + 3 * Math.floor(rand() * 5);
       box(g, pick(walls), x, h / 2, -5, 12, h, 14);
       for (let k = 2; k < h; k += 3) {
         box(g, glass, x, k, 2.1, 10, 1.52, 0.1);
@@ -2158,21 +2455,67 @@ function createTile(i) {
         (10 - j) * 0.21,
         0.46,
       );
+
+  const shade = pick(colors);
+  if (farm) {
+    // Irrigation channels, threshing sheds, silos and water towers.
+    for (let s of [-1, 1]) box(g, 0x508ca3, s * 13, 0.16, -4, 0.44, 0.13, 18);
+    let kind = Math.floor(rand() * 4);
+    if (kind === 0) {
+      cyl(g, metal, 9, 3.5, 8, 4.2, 7);
+      cyl(g, red, 9, 7.2, 8, 4.54, 0.53);
+    } else if (kind === 1) {
+      for (let x of [8, 11])
+        for (let z of [6, 9]) cyl(g, white, x, 4, z, 0.32, 8);
+      cyl(g, shade, 9.5, 9, 7.5, 5.3, 3.3);
+    } else if (kind === 2) {
+      for (let j = 0; j < 4; j++)
+        box(g, 0xdeaf54, 9, 1 + j * 1.28, 8, 6 - j, 1.32, 5 - j * 0.55);
+    } else {
+      for (let j = 0; j < 3; j++)
+        box(g, 0x34547a, 9, 1.1, 6 + j * 2.1, 6, 0.22, 1.9).rotation.x = 0.26;
+    }
+    for (let j = 0; j < 7; j++)
+      cyl(g, wood, -13 + j * 4.3, 0.75, -13, 0.18, 1.5);
+    box(g, wood, 0, 1, -13, 26, 0.11, 0.13);
+  } else {
+    for (let s of [-1, 1]) {
+      let height = 3 + 3 * Math.floor(rand() * 4);
+      if (rand() < 0.64) {
+        box(g, pick(walls), 9 * s, height / 2, 8.46, 6.75, height, 9.51);
+        for (let k = 2; k < height; k += 3) {
+          box(g, glass, 9 * s, k, 13.25, 4.83, 1.4, 0.14);
+          box(g, white, 9 * s, k + 0.81, 13.45, 5.77, 0.14, 0.54);
+          box(g, shade, 9 * s, k - 0.63, 13.55, 5.38, 0.43, 0.81);
+        }
+        cyl(g, black, 9 * s, height + 0.9, 8, 2, 1.8);
+      } else tree(g, s * 10, 9);
+    }
+    if (rand() < 0.55)
+      for (let j = -2; j <= 2; j++)
+        box(g, pick(colors), j, 5.59, 12.84, 0.89, 0.87, 0.12);
+  }
+  for (let s of [-1, 1]) cyl(g, shade, 1.37 * s, y + 1.51, 13, 0.14, 3);
+  box(g, shade, 0, y + 3, 13, 3.43, 0.19, 1.16);
+  if (rand() < 0.73) cyl(g, black, 2, 7.84, 9, 1.64, 2);
   bake(g);
+  seed = savedSeed;
   return g;
 }
-for (let j = 0; j < 10; j++) templates.push(createTile(j));
 function tileId(x, z) {
-  return max(abs(x), abs(z)) > 250
-    ? Math.abs(Math.floor(x / 42) * 13 + Math.floor(z / 42) * 31) % 4
-    : 4 + (Math.abs(Math.floor(x / 42) * 13 + Math.floor(z / 42) * 31) % 6);
+  let h = Math.imul(x + 1035, 2166136261) ^ Math.imul(z + 1043, 16777619);
+  h = Math.imul(h ^ (h >>> 16), 0x45d9f3b) >>> 0;
+  return max(abs(x), abs(z)) > 250 ? h % 4 : 4 + (h % 6);
 }
 function loadTiles(q) {
   let x0 = Math.floor(q.x / 42),
     z0 = Math.floor(q.z / 42);
+  if (loadTiles.key === x0 + ":" + z0) return;
+  loadTiles.key = x0 + ":" + z0;
   for (let [key, g] of chunks)
     if (abs(g.position.x - q.x) > 171 || abs(g.position.z - q.z) > 171) {
       scene.remove(g);
+      g.children[0].geometry.dispose();
       chunks.delete(key);
     }
   for (let j = -3; j <= 3; j++)
@@ -2181,7 +2524,7 @@ function loadTiles(q) {
         z = 42 * (z0 + k) + 21,
         key = x + ":" + z;
       if (max(abs(x), abs(z)) < 84 || chunks.has(key)) continue;
-      let obj = templates[tileId(x, z)].clone();
+      let obj = createTile(tileId(x, z), x, z);
       obj.position.set(x, 0, z);
       scene.add(obj);
       chunks.set(key, obj);
@@ -2254,6 +2597,16 @@ cyl(dashboard, white, 0, -0.224, -0.45, 0.156, 0.016).rotation.x = PI / 2;
 speedDial.position.set(0, -0.224, -0.437);
 box(speedDial, red, 0, 0.031, 0, 0.006, 0.062, 0.007);
 bake(dashboard);
+const ornament = orb(
+  dashboard,
+  yellow,
+  0.29,
+  -0.193,
+  -0.691,
+  0.115,
+  0.12,
+  0.112,
+);
 const strip = add(tuk, new T.PointLight(0xffffff, 0, 3), 0, 0.32, 0.3);
 const bumperScars = group(tuk.body);
 for (let j = 0; j < 5; j++)
@@ -2302,6 +2655,9 @@ let scatter = -10,
   clatter = 0;
 function animateWorld(dt, q) {
   dashboard.visible = driving && view === 3 && state !== "offer";
+  ornament.visible = !!save.ornament;
+  ornament.material = mat(dyes[save.ornament]);
+  ornament.position.x = 0.29 + lean * 0.056;
   speedDial.rotation.z = 1.58 - abs(v) * 0.118;
   strip.intensity = save.lights ? 3 : 0;
   strip.color.set(dyes[save.lights]);
@@ -2468,6 +2824,7 @@ function handoff() {
   finish(mode !== "VIP" || hp >= 80);
 }
 function loadCargo() {
+  cargo.clear();
   state = "drive";
   if (secondShop) {
     shop = secondShop;
@@ -2478,8 +2835,14 @@ function loadCargo() {
     note("Second pickup • " + shop.name);
   }
 }
+let replacement = 0;
 function payout(ok, pay) {
+  replacement = 0;
   if (!ok) {
+    if (hp <= 0) {
+      replacement = min(save.cash, 35);
+      save.cash -= replacement;
+    }
     save.streak = 0;
     persist();
     return 0;
@@ -2501,11 +2864,15 @@ function payout(ok, pay) {
     (save.ride === 7 ? 65 : 0) +
     (extraStop || stage ? save.capacity * 45 : 0);
   if (online) {
-    netEvent = "finish";
+    if (worker && live?.ready) events.push({ event: "finish", walk: true });
+    else if (!worker) netEvent = "finish";
     netPoints = pay;
   }
   return pay;
 }
+import { CargoTray } from "./cargo.js";
+const cargo = new CargoTray(tuk.body);
+let packaging = 100;
 let slide = 0,
   slideV = 0,
   prevSpeed = 0,
@@ -2541,7 +2908,204 @@ scene.add(secondBag);
 let rival = auto(scene),
   racePath = [],
   raceTime = 0;
+// Service counters, street signs and active customers face the sidewalk.
+const vendors = [],
+  steamFans = [];
+for (const [i, p] of shops.entries()) {
+  let shopfront = group(scene, p.x, 0.15, p.z);
+  shopfront.rotation.y = p.rot;
+  let attendant = person(shopfront, 10 + i);
+  attendant.position.set(0.52, 0, -0.31);
+  vendors.push(attendant);
+  let counter = group(shopfront);
+  box(counter, wood, 0, 0.47, 0.17, 2.6, 0.94, 0.54);
+  box(counter, white, 0, 0.99, 0.17, 2.68, 0.118, 0.61);
+  for (let s of [-1, 1]) {
+    cyl(counter, metal, s * 0.88, 1.174, 0.18, 0.476, 0.26);
+    cyl(counter, s === 1 ? red : yellow, s * 0.88, 1.31, 0.18, 0.42, 0.033);
+  }
+  sign(counter, "PICK UP  •  यहाँ", 0, 0.61, 0.46, 2.23, 0.45, "#c3421b");
+  bake(counter);
+  let fan = group(shopfront, 0, 2.22, 0.12);
+  for (let j = 0; j < 3; j++) {
+    let blade = group(fan);
+    blade.rotation.y = (j * 2 * PI) / 3;
+    box(blade, metal, 0.36, 0, 0, 0.64, 0.044, 0.154);
+  }
+  steamFans.push(fan);
+}
+const addressPlate = group(),
+  houseLight = add(addressPlate, new T.PointLight(0xffc065, 0, 5), 0, 2, 0);
+let previousAddress = null;
+const lamps = group(),
+  dust = new T.BufferGeometry(),
+  dustCoords = new Float32Array(84);
+dust.setAttribute("position", new T.BufferAttribute(dustCoords, 3));
+const spray = new T.Points(
+  dust,
+  new T.PointsMaterial({
+    size: 0.112,
+    transparent: true,
+    opacity: 0.45,
+    color: 0xe2bf83,
+  }),
+);
+spray.frustumCulled = false;
+scene.add(spray);
+const puddles = group(),
+  patches = [],
+  bridge = group(scene, 0, 0, 107);
+for (let i = 0; i < 15; i++) {
+  let x = roads[i % 5],
+    z = -68 + i * 9.4;
+  let p = group(lamps, x + 5.24, 0, z);
+  box(p, black, 0, 2.5, 0, 0.13, 5, 0.13);
+  box(p, metal, -0.79, 5, 0, 1.72, 0.138, 0.25);
+  box(p, white, -1.44, 4.89, 0, 0.52, 0.126, 0.35);
+  bake(p);
+  let puddle = orb(
+    puddles,
+    0x59859a,
+    x + sin(i) * 3.5,
+    0.029,
+    z,
+    2 + sin(i),
+    0.039,
+    3 + cos(i),
+  );
+  patches.push(puddle.position);
+}
+bake(puddles);
+let river = box(bridge, 0x318596, 0, 0.013, 0, 78, 0.02, 19);
+box(bridge, 0x69606a, 0, 0.046, 0, 12, 0.05, 19.3);
+for (let s of [-1, 1]) {
+  box(bridge, white, s * 5.91, 0.87, 0, 0.24, 0.22, 19.3);
+  for (let j = -9; j <= 9; j += 2)
+    cyl(bridge, metal, s * 5.91, 0.51, j, 0.13, 1.02);
+}
+bake(bridge);
+let roadFeatures = [
+  { x: 126, z: 21, type: "Ramp" },
+  { x: -126, z: -63, type: "Gravel" },
+  { x: 84, z: 105, type: "Mud" },
+  { x: 42, z: 63, type: "Road repair" },
+  { x: -42, z: 21, type: "Broken pavement" },
+  { x: 0, z: 147, type: "Ramp" },
+  { x: 0, z: 210, type: "Gravel" },
+];
+let broken = group();
+for (let [i, p] of roadFeatures.entries()) {
+  if (p.type === "Ramp")
+    box(broken, 0x9b6851, p.x, 0.26, p.z, 5, 0.14, 4).rotation.x = -0.142;
+  else
+    for (let j = 0; j < 32; j++)
+      box(
+        broken,
+        i === 2 ? 0x77523b : j % 2 ? 0x777372 : 0x645c53,
+        p.x + sin(1.65 * j) * 3.3,
+        0.04,
+        p.z + cos(j) * 2,
+        0.47 + (j % 4) * 0.21,
+        0.057,
+        0.73,
+      );
+}
+bake(broken);
+const parked = group(scene, 5.03, 0, -35);
+
+box(parked, 0xaa2b34, 0, 0.71, 0, 1.83, 1.02, 3.71);
+box(parked, glass, 0, 1.41, 0.08, 1.68, 0.62, 2.61);
+box(parked, red, 0, 1.76, 0.08, 1.75, 0.12, 2.71);
+for (let i of [-1, 1])
+  for (let j of [-1, 1]) wheel(parked, i * 0.87, j * 1.21, 0.71);
+const carDoor = group(parked, -0.97, 0.97, -1);
+box(carDoor, red, 0, 0, 0.74, 0.09, 0.55, 1.47);
+box(carDoor, glass, 0, 0.46, 0.74, 0.08, 0.45, 1.47);
+bake(parked);
+const currentRoad = () =>
+  roadFeatures.find(
+    (p) => abs(p.x - carpos.x) < 3.4 && abs(p.z - carpos.z) < 2.12,
+  );
+let sliding = 0;
+function streets(dt, q) {
+  const time = worldTime();
+  carDoor.rotation.y = -1.03 * clamp(sin(time * 0.57) * 3, 0, 1);
+  vendors.forEach((a, i) => {
+    a.walk(0, time, false);
+    a.arms[i % 2].rotation.x = 1.34 + sin(time * 3) * 0.4;
+  });
+  for (let f of steamFans) f.rotation.y = time * 6;
+  if (previousAddress !== home) {
+    while (addressPlate.children.length > 1)
+      addressPlate.remove(addressPlate.children.at(-1));
+    sign(
+      addressPlate,
+      "№ " + (homes.indexOf(home) + 1),
+      0,
+      0,
+      0,
+      1.05,
+      0.46,
+      "#113952",
+    );
+    previousAddress = home;
+  }
+  addressPlate.visible =
+    client.visible && !(mode === "Mystery" && dist(q, home) > 18);
+  addressPlate.position.set(home.x, (home.height || 0.15) + 2.08, home.z);
+  addressPlate.rotation.y = home.rot;
+  houseLight.intensity = dark ? 4 : 0;
+  puddles.visible = rain;
+  spray.visible = driving && abs(v) > 3 && !rain;
+  if (spray.visible) {
+    for (let j = 0; j < 28; j++) {
+      let u = (j / 28 + time * 1.8) % 1;
+      dustCoords.set(
+        [
+          q.x + sin(yaw) * (u * 2 + 1.35) + cos(yaw) * (j % 2 ? 1 : -1),
+          0.09 + u * 0.51,
+          q.z + cos(yaw) * (u * 2 + 1.35) - sin(yaw) * (j % 2 ? 1 : -1),
+        ],
+        j * 3,
+      );
+    }
+    dust.attributes.position.needsUpdate = true;
+  }
+  if (!driving || state === "offer") return;
+  const p = currentRoad();
+  if (p?.type === "Mud") v *= Math.exp(-dt * 1.64);
+  if (p?.type === "Ramp" && v > 5 && jump === 0 && carpos.z < p.z)
+    impact(v * 1.24);
+  if (
+    (p?.type === "Broken pavement" || p?.type === "Road repair") &&
+    abs(v) > 7
+  )
+    impact(abs(v) * 0.73);
+  if (rain && patches.some((a) => dist(a, q) < 1.22)) v *= Math.exp(-dt * 0.47);
+  if (
+    abs(q.z + 35) < 1.96 &&
+    q.x > (carDoor.rotation.y < -0.48 ? 2.27 : 3.35) &&
+    q.x < 6 &&
+    abs(v) > 1.5
+  ) {
+    impact(abs(v) * 1.3);
+    v *= 0.18;
+  }
+  if (
+    !save.badges.includes("Holy Cow!") &&
+    actors.some(
+      (a) =>
+        a.type === "cow" &&
+        dist(a.g.position, q) < 3.55 &&
+        dist(a.g.position, q) > 1.72,
+    ) &&
+    abs(v) > 9
+  )
+    award("Holy Cow!");
+}
+
 function mechanics(dt, q) {
+  streets(dt, q);
   city(dt, q);
   if (mode === "Rival race" && state !== "offer" && state !== "pickup") {
     rival.visible = true;
@@ -2584,7 +3148,12 @@ function mechanics(dt, q) {
     if (save.fuel === 0) v = clamp(v, -4, 5);
     if (save.damage > 65) v = clamp(v, -6, 11);
     let pressure = abs(turn() * v) / (1 + save.roll * 0.22);
-    tilt += pressure > 13 ? dt * 1.4 : -dt * 3;
+    tilt +=
+      pressure > 17
+        ? dt * 1.4
+        : pressure > 12
+          ? (0.77 - tilt) * dt * 3
+          : -dt * 3;
     tilt = clamp(tilt, 0, 1.42);
     if (tilt > 0.42) {
       rollTime += dt;
@@ -2601,50 +3170,49 @@ function mechanics(dt, q) {
     tuk.rotation.z = tipped ? 1.53 : -Math.sign(turn()) * tilt * 0.48;
     tuk.position.y = tipped ? 0.93 : tilt * 0.32;
   }
-  let acceleration = (v - prevSpeed) / max(dt, 0.001);
+  const acceleration = (v - prevSpeed) / max(0.001, dt);
   prevSpeed = v;
-  slideV +=
-    (-slide * (secured ? 65 : 14) + turn() * v * 0.45 - slideV * 4) * dt;
-  slide += slideV * dt;
-  if (abs(slide) > 0.4) {
-    slide = clamp(slide, -0.4, 0.4);
-    slideV *= -0.48;
-  }
-  bounceV -= dt * 14;
-  bounce = max(0, bounce + dt * bounceV);
-  if (!bounce) bounceV = 0;
-  if (state === "drive") {
-    let force = secured ? 0.28 : 1,
-      offset = slide * force;
-    bag.position.set(
-      carpos.x + sin(yaw) * 1.77 + cos(yaw) * offset,
-      0.5 + jump + bounce * force,
-      carpos.z + cos(yaw) * 1.77 - sin(yaw) * offset,
+  const transporting =
+    state === "drive" ||
+    ((state === "pickup" || state === "load") &&
+      stage > 0 &&
+      ["Emergency catering", "Extra item"].includes(mode));
+  if (!transporting && cargo.active) cargo.clear();
+  if (transporting && !cargo.active)
+    cargo.load(
+      meal,
+      !!extraStop ||
+        (stage > 0 && ["Emergency catering", "Extra item"].includes(mode)),
     );
-    bag.rotation.set(
-      clamp(acceleration * 0.006, -0.28, 0.28) * force,
-      yaw,
-      lean + slide * 0.62 * force,
+  cargo.root.visible = !actions.busy;
+  if (state === "drive") bag.visible = false;
+  if (transporting) {
+    let status = cargo.simulate(
+      dt,
+      acceleration,
+      turn() * abs(v),
+      secured,
+      save.straps,
+      tuk.rotation.z + lean,
+      save.drinks,
     );
-    if (abs(slide) > 0.38 && !secured) hp = max(0, hp - dt * 2);
-  }
-  strapMesh.visible = secured;
-  stain.visible = save.dirt > 0;
-  door.rotation.x += ((driving ? 0 : 1.43) - door.rotation.x) * dt * 5;
-  secondBag.visible =
-    (!!extraStop && state === "drive") || (!!stage && state === "pickup");
-  if (secondBag.visible) {
-    secondBag.position.set(
-      carpos.x + sin(yaw) * 1.77 + 0.35 * cos(yaw),
-      0.5 + jump,
-      carpos.z + cos(yaw) * 1.77 - 0.35 * sin(yaw),
-    );
-    secondBag.rotation.y = yaw;
-    if (state === "drive") {
-      bag.position.x -= 0.27 * cos(yaw);
-      bag.position.z += 0.27 * sin(yaw);
+    packaging = min(packaging, status.packaging);
+    hp = max(0, hp - status.leak);
+    if (status.lost && state === "drive") {
+      if (dist(carpos, home) < 9) award("Butter Fingers");
+      if (meal.includes("naan")) award("Absolute Naan-sense");
+      state = "lost";
+      drop = rear();
+      if (!open(drop.x, drop.z, 0.25)) drop = { x: carpos.x, z: carpos.z };
+      cargo.clear();
+      bag.visible = true;
+      secured = false;
+      note("Bag fell out! Stop and retrieve it");
     }
   }
+  stain.visible = save.dirt > 0;
+  door.rotation.x += ((driving ? 0 : 1.43) - door.rotation.x) * dt * 5;
+  secondBag.visible = false;
   if (view >= 3 && driving && state !== "offer") {
     let d = view === 3 ? 0.76 : view === 4 ? 1.61 : 2.94,
       y = view === 3 ? 1.7 : view === 4 ? 1.28 : 1.61;
@@ -2706,8 +3274,11 @@ function offer() {
     sound();
     beep();
     state = "pickup";
+    if (live?.ready) events.push({ event: "start", walk: false });
     hp = temp = 100;
     left = limit;
+    packaging = 100;
+    cargo.clear();
     $("order").hidden = $("brand").hidden = true;
     racePath = [shop, ...pathTo(shop, home)];
     setWeather(mode === "Monsoon" ? "Monsoon" : "Sunny");
@@ -2733,14 +3304,17 @@ function menu(s) {
   $("menu").hidden = !s;
   $("menu").innerHTML = s || "";
   if (gain) gain.gain.value = 0;
+  if (mixer) mixer({ silent: true });
 }
 function finish(ok) {
+  actions.reset();
   if (racing && !ok) racing = false;
   if (coJob && !ok) {
     netEvent = "cancel";
     coJob = false;
   }
   v = 0;
+  cargo.clear();
   bag.visible = client.visible = false;
   state = "result";
   let stars = ok
@@ -2751,7 +3325,8 @@ function finish(ok) {
         )
       : 0,
     pay = ok ? round(reward * (hp / 130 + 0.23) + stars * 12 + left * 0.41) : 0;
-  pay = payout(ok, pay);
+  const subtotal = pay;
+  pay = payout(ok, round(pay * (0.8 + 0.002 * packaging)));
   if (ok) {
     save.cash += pay;
     save.n++;
@@ -2793,8 +3368,20 @@ function finish(ok) {
             ? "“Thanks for bringing dinner!”"
             : "“Please be gentler next time.”"
         : "“Maybe next time.”") +
+      (replacement ? "<br>Replacement −₹" + replacement : "") +
+      "<br>Delivery, time and tip ₹" +
+      subtotal +
+      "<br>Package adjustment −₹" +
+      (subtotal - round(subtotal * (0.8 + 0.002 * packaging))) +
+      "<br>Bonuses ₹" +
+      (pay -
+        round(subtotal * (0.8 + 0.002 * packaging)) -
+        (ok ? save.drivers * 75 : 0)) +
       "<br>Company income ₹" +
       (ok ? save.drivers * 75 : 0) +
+      "<br>Packaging " +
+      round(packaging) +
+      "%" +
       "<br>Condition " +
       round(hp) +
       "%　•　Heat " +
@@ -2811,6 +3398,15 @@ function finish(ok) {
   };
   beep(ok ? 850 : 140, 0.55);
 }
+import { characterActions } from "./animation.js";
+const actions = characterActions({
+  driver,
+  client,
+  tuk,
+  bag,
+  scene,
+  knock: () => beep(163, 0.09),
+});
 function exit() {
   if (abs(v) > 1.5) return note("Brake before getting out");
   for (let angle of [yaw + PI / 2, yaw - PI / 2, yaw, yaw + PI].sort(
@@ -2828,11 +3424,13 @@ function exit() {
   v = 0;
   driving = false;
   driver.visible = true;
+  actions.begin("exit");
   walkYaw = Math.atan2(foot.x - target().x, foot.z - target().z);
   orbit = 0;
   view = 0;
 }
 function interact(key) {
+  if (actions.busy) return;
   handAt = t;
   if (paused() || state === "offer") return;
   let d = dist(active(), target()),
@@ -2842,21 +3440,33 @@ function interact(key) {
     return;
   }
   if (key === "e" && near && !["load", "carry"].includes(state)) {
+    actions.begin("enter");
     driving = true;
     driver.visible = false;
     orbit = 0;
     return;
   }
   if ((state === "pickup" && d < 2.55) || (state === "lost" && d < 2.55)) {
+    actions.begin(
+      "pickup",
+      new T.Vector3(target().x, state === "lost" ? 0.13 : 1.1, target().z),
+    );
+    if (live?.ready && state === "pickup")
+      events.push({ event: "collect", walk: true });
     state = "load";
     bag.visible = true;
     walkYaw = Math.atan2(foot.x - rear().x, foot.z - rear().z);
   } else if (state === "load" && dist(foot, rear()) < 3.12) {
+    actions.begin("load");
     loadCargo();
   } else if (state === "drive" && near) {
+    actions.begin("unload");
     state = "carry";
+    bag.visible = true;
+    cargo.clear();
     walkYaw = Math.atan2(foot.x - home.x, foot.z - home.z);
-  } else if (state === "carry" && d < 2.7) return handoff();
+  } else if (state === "carry" && d < 2.7)
+    return actions.begin("deliver", null, handoff);
   else if (state === "carry" && near) {
     state = "drive";
   } else return note("Move closer to the marker");
@@ -2955,6 +3565,7 @@ for (let [k, l] of Object.entries({
   a: "◀",
   d: "▶",
   e: "E",
+  shift: "Run",
   f: "F",
   " ": "Brake",
   r: "R",
@@ -2962,12 +3573,16 @@ for (let [k, l] of Object.entries({
   w: "▲",
 })) {
   let b = document.createElement("button");
+  b.dataset.control = k;
   b.innerText = l;
   b.onpointerdown = (e) => {
     b.setPointerCapture(e.pointerId);
     press(k);
   };
-  b.onlostpointercapture = b.onpointerup = () => (keys[k] = false);
+  b.onpointercancel =
+    b.onlostpointercapture =
+    b.onpointerup =
+      () => (keys[k] = false);
   $("touch").append(b);
 }
 offer();
@@ -2978,28 +3593,67 @@ const grid = (n) => abs(n - round(n / 42) * 42),
 let gamepadKeys = {},
   padButtons = [];
 function poll() {
-  let pad = navigator.getGamepads?.()[0];
-  if (!pad) return;
-  for (let [i, key] of [
-    [0, "f"],
-    [2, "e"],
-    [3, "c"],
-    [9, "escape"],
-    [4, "m"],
-    [5, "h"],
-  ]) {
-    let down = pad.buttons[i]?.pressed;
-    if (down && !padButtons[i])
-      press(state === "offer" && i === 0 ? "enter" : key);
-    padButtons[i] = down;
+  const pad = Array.from(navigator.getGamepads?.() || []).find(Boolean);
+  if (!pad) {
+    gamepadKeys = {};
+    padButtons = [];
+    return;
   }
-  gamepadKeys = {
-    a: pad.axes[0] < -0.27,
-    d: pad.axes[0] > 0.27,
-    w: pad.axes[1] < -0.31 || pad.buttons[7]?.pressed,
-    s: pad.axes[1] > 0.31 || pad.buttons[6]?.pressed,
-    " ": pad.buttons[1]?.pressed,
-  };
+  const down = (i) => !!pad.buttons[i]?.pressed;
+  const tapped = (i) => down(i) && !padButtons[i];
+  if (paused()) {
+    const list = Array.from(
+      $("menu").querySelectorAll("button:not(:disabled)"),
+    );
+    let index = list.indexOf(document.activeElement);
+    if (
+      list.length &&
+      (index < 0 || tapped(12) || tapped(13) || tapped(14) || tapped(15))
+    ) {
+      index =
+        index < 0
+          ? 0
+          : (index + list.length + (tapped(12) || tapped(14) ? -1 : 1)) %
+            list.length;
+      list[index].focus();
+    }
+    if (tapped(0)) list[index]?.click();
+    if (tapped(1) || tapped(9)) close();
+    gamepadKeys = {};
+  } else {
+    for (let [i, k] of [
+      [0, "f"],
+      [2, "e"],
+      [3, "c"],
+      [9, "escape"],
+      [8, "tab"],
+      [4, "m"],
+      [5, "h"],
+      [12, "l"],
+      [13, "r"],
+      [14, "x"],
+      [15, "p"],
+    ]) {
+      if (tapped(i)) {
+        press(state === "offer" && i === 0 ? "enter" : k);
+        keys[k] = false;
+      }
+    }
+    if (!driving && tapped(1) && !footJump) footV = 4.4;
+    const dead = (n) => (Math.abs(n) > 0.17 ? n : 0);
+    let stick = dead(pad.axes[0] || 0),
+      throttle = dead(pad.axes[1] || 0);
+    gamepadKeys = {
+      a: max(0, -stick),
+      d: max(0, stick),
+      w: max(-throttle, pad.buttons[7]?.value || 0),
+      s: max(throttle, pad.buttons[6]?.value || 0),
+      " ": down(1),
+      shift: down(10),
+    };
+    if (driving) orbit -= dead(pad.axes[2] || 0) * 0.045;
+  }
+  padButtons = pad.buttons.map((b) => b.pressed);
 }
 let rainGeo = new T.BufferGeometry(),
   drops = new Float32Array(1800);
@@ -3031,20 +3685,16 @@ function impact(amount) {
     save.dirt = min(100, save.dirt + 4);
     spilled();
   }
-  if (hurt > 24 && hp > 0) {
-    if (dist(carpos, home) < 9) award("Butter Fingers");
-    if (meal.includes("naan")) award("Absolute Naan-sense");
-    state = "lost";
-    drop = rear();
-    if (!open(drop.x, drop.z, 0.25)) drop = { x: carpos.x, z: carpos.z };
-    note("Bag fell out! Stop and retrieve it");
-  } else note("Food damage −" + round(hurt) + "%");
+  if (!cargo.active) cargo.load(meal, !!extraStop);
+  cargo.hit(hurt);
+  note("Food damage −" + round(hurt) + "%");
 }
-let held = (k) => Number(!!keys[k] || !!gamepadKeys[k]),
+let held = (k) => (actions.busy ? 0 : Number(!!keys[k] || gamepadKeys[k] || 0)),
   turn = () => held("a") + held("arrowleft") - held("d") - held("arrowright"),
   gas = () => held("w") + held("arrowup") - held("s") - held("arrowdown");
-function update(dt) {
+function update(dt, uiFrame = true) {
   t += dt;
+  sharedSeconds += dt;
   let play = state !== "offer",
     q = active();
   if (racing && world.until > 0) {
@@ -3052,7 +3702,7 @@ function update(dt) {
     v = 0;
     note("Race starts in " + Math.ceil(world.until / 1000));
   }
-  if (play && (state !== "pickup" || stage)) {
+  if (play && !actions.delivering && (state !== "pickup" || stage)) {
     left -= dt;
     temp = max(
       0,
@@ -3072,6 +3722,7 @@ function update(dt) {
     let acc = gas(),
       steer = turn();
     if (tipped) acc = 0;
+    else acc /= 1 + ((cargo.mass || 0) * 0.039) / (1 + save.capacity * 0.22);
     v +=
       acc *
       dt *
@@ -3092,8 +3743,20 @@ function update(dt) {
         ? 1.43 + save.tyres * 0.13
         : 1.85 + save.tyres * 0.045);
     lean += (-steer * v * 0.009 - lean) * dt * 6;
-    let x = q.x - sin(yaw) * v * dt,
-      z = q.z - cos(yaw) * v * dt;
+    const slip =
+      currentRoad()?.type === "Gravel"
+        ? 0.36
+        : held(" ")
+          ? 0.32
+          : rain
+            ? 0.115
+            : 0.018;
+    sliding +=
+      ((steer * slip * clamp(abs(v) / 10, 0, 1)) / (1 + save.tyres * 0.19) -
+        sliding) *
+      min(1, dt * 6);
+    let x = q.x - sin(yaw - sliding) * v * dt,
+      z = q.z - cos(yaw - sliding) * v * dt;
     if (open(x, z, 1.7)) q.set(x, 0, z);
     else {
       if (abs(v) > 5) impact(abs(v) * 2);
@@ -3112,7 +3775,7 @@ function update(dt) {
     }
   } else if (play) {
     walkYaw += turn() * dt * 2.55;
-    let step = gas() * (keys.shift ? 6 : 4) * dt,
+    let step = gas() * (held("shift") ? 6 : 4) * dt,
       x = q.x - step * sin(walkYaw),
       z = q.z - step * cos(walkYaw);
     if (open(x, q.z, 0.23)) q.x = x;
@@ -3121,85 +3784,62 @@ function update(dt) {
     driver.walk(step ? 1 : 0, t, state === "load" || state === "carry");
     q.y = elevation(q);
   }
+  const clockNow = worldTime();
+  for (let [index, a] of employees.entries()) {
+    a.g.visible = index < save.drivers;
+    if (a.g.visible) {
+      let p = locate(a, clockNow);
+      a.g.position.set(p.x, 0, p.z);
+      a.g.rotation.y = p.angle;
+    }
+  }
   for (let a of actors) {
-    let { g, type, s, dir, lane, offset, phase } = a,
-      vehicle = type === "car",
-      delta = dir * dt * a.v,
-      side = lane + offset;
-    if (!vehicle) {
-      let f = (t + phase) % 38;
-      if (f < 12) side = lane + offset * cos((f * PI) / 6);
-      if (type === "cow") side = lane + sin(t * 0.39 + phase) * 5;
+    let { g, type } = a,
+      vehicle = type === "car";
+    let { x, z, angle, idle } = locate(a, clockNow);
+    if (!live?.ready && vehicle) {
+      const ahead = (p) => {
+        let dx = p.x - x,
+          dz = p.z - z,
+          d = -dx * sin(angle) - dz * cos(angle);
+        return (
+          d > 0.05 &&
+          d < (g.kind === "bus" ? 6 : 4.35) &&
+          abs(dx * cos(angle) - dz * sin(angle)) < 1.52
+        );
+      };
+      if (ahead(carpos) || actors.some((b) => b !== a && ahead(b.g.position))) {
+        a.delay += dt;
+        let stopped = locate(a, clockNow);
+        x = stopped.x;
+        z = stopped.z;
+        idle = true;
+      }
     }
-    if (
-      vehicle &&
-      dist(g.position, carpos) < 5 &&
-      (s ? carpos.x - g.position.x : carpos.z - g.position.z) * dir > 0 &&
-      abs(s ? carpos.z - g.position.z : carpos.x - g.position.x) < 1.95
-    )
-      delta = 0;
-    if (
-      vehicle &&
-      g.kind === "bus" &&
-      abs(abs(a.u) - 20) < 0.2 &&
-      t - a.lastStop > 12
-    ) {
-      a.dwell = t + 2.2;
-      a.lastStop = t;
+    if (type === "walk" && t - hornAt < 1.1 && hypot(q.x - x, q.z - z) < 8) {
+      let shift = sin(((t - hornAt) * PI) / 1.1);
+      if (grid(x) < grid(z)) x += Math.sign(x - round(x / 42) * 42) * shift;
+      else z += Math.sign(z - round(z / 42) * 42) * shift;
     }
-    if (
-      !vehicle &&
-      type === "walk" &&
-      abs(side - lane) > 6 &&
-      sin(phase * 0.6 + t * 0.22) > 0.93
-    )
-      delta = 0;
-    if (a.dwell > t) delta = 0;
-    if (
-      vehicle &&
-      actors.some(
-        (b) =>
-          b !== a &&
-          b.type === "car" &&
-          b.s === s &&
-          b.dir === dir &&
-          b.lane === lane &&
-          (b.u - a.u) * dir > 0 &&
-          (b.u - a.u) * dir <
-            (g.kind === "bus" || b.g.kind === "bus" ? 6.5 : 4.5),
-      )
-    )
-      delta = 0;
-    if (!vehicle && t - hornAt < 1.6 && dist(q, g.position) < 10)
-      side += Math.sign(side - lane) * min(3, t - hornAt) * 1.25;
-    if (
-      vehicle &&
-      grid(a.u) < 6 &&
-      grid(a.u) > 4 &&
-      Math.floor(t / 8) % 2 === s
-    )
-      delta = 0;
-    a.u += delta;
-    if (abs(a.u) > 89) a.u = -dir * 88;
-    let x = s ? a.u : side,
-      z = s ? side : a.u;
     if (!play && x > -7 && x < 5 && z > -11 && z < 4) {
       g.visible = false;
       continue;
     }
-    g.visible = true;
-    let dx = x - g.position.x,
-      dz = z - g.position.z;
-    if (dx || dz) g.rotation.y = Math.atan2(-dx, -dz);
-    g.position.set(x, abs(side - lane) > 6 ? 0.15 : 0, z);
-    if (dist(g.position, q) > 62) g.visible = false;
-    if (g.walk && g.visible) g.walk(0.72, t + phase, false);
+    g.position.set(x, min(grid(x), grid(z)) > 6 ? 0.15 : 0, z);
+    g.rotation.y = angle;
+    g.visible = dist(g.position, q) < [39, 52, 62, 80][save.quality];
+    if (g.walk && g.visible) {
+      g.walk(idle ? 0 : 0.73, clockNow + a.phase, false);
+      if (idle) g.arms[0].rotation.x = 1.6 + 0.25 * sin(t * 2);
+    }
     if (
       driving &&
       play &&
       dist(g.position, q) < (vehicle ? 2.24 : 1.36) &&
       abs(v) > 2.8
     ) {
+      if (!vehicle && type === "cow" && abs(v) > 4)
+        note("Slow down around cows");
       if (abs(v) > 6) impact(abs(v) * 1.65);
       v *= 0.19;
       if (!vehicle) {
@@ -3215,15 +3855,6 @@ function update(dt) {
   tuk.body.position.y = jump + sin(t * 19) * 0.006;
   tuk.body.rotation.z = lean;
   tuk.body.rotation.x = -vy * 0.026;
-  if (state === "drive") {
-    let r = rear();
-    bag.position.set(
-      r.x - 0.12 * sin(yaw) + lean * 2,
-      0.46 + jump * 1.64,
-      r.z - 0.12 * cos(yaw),
-    );
-    bag.rotation.set(-vy * 0.08, yaw, lean * 2);
-  }
   if (state === "lost") {
     bag.position.set(drop.x, 0.16, drop.z);
     bag.rotation.set(0, 0, 0);
@@ -3254,8 +3885,12 @@ function update(dt) {
   pin.position.y = 2.46 + sin(t * 4) * 0.18;
   let ang = driving ? yaw + orbit : walkYaw;
   if (!play) ang = yaw + 0.54;
-  let radius = play ? (driving ? [6.35, 4.85, 7.4][view] : 3.43) : 6.98;
-  let height = play ? (driving ? [3.42, 2.38, 6][view] : 2.34) : 2.4;
+  let radius = play ? (driving ? [6.35, 4.85, 7.4][view % 3] : 3.43) : 6.98;
+  let height = play ? (driving ? [3.42, 2.38, 6][view % 3] : 2.34) : 2.4;
+  if (cam.aspect < 0.81) {
+    radius *= play ? 1.34 : 1.49;
+    height *= 1.15;
+  }
   let cx = sin(ang),
     cz = cos(ang);
   for (let d = 0.25; d < radius; d += 0.24)
@@ -3282,6 +3917,8 @@ function update(dt) {
   sky.intensity = dark ? 0.54 : rain ? 1.29 : 1.85;
   sun.intensity = dark ? 0.18 : rain ? 0.73 : 2.05;
   light.visible = dark || headlights;
+  asphalt.roughness = rain ? 0.24 : 0.96;
+  asphalt.metalness = rain ? 0.27 : 0;
   scene.fog.density =
     weather === "Mist"
       ? 0.047
@@ -3314,7 +3951,10 @@ function update(dt) {
   environment(dt, q);
   animateWorld(dt, q);
   commuters(q);
+  actions.advance(dt);
+  if (state === "result") return;
   if (t > toastTime) $("toast").hidden = true;
+  if (!uiFrame) return;
   for (let id of ["task", "map", "prompt", "speed", "touch"])
     $(id).hidden = !play;
   if (!play) return;
@@ -3356,7 +3996,7 @@ function update(dt) {
     action = action + "　•　GPS " + round(d / max(3, abs(v))) + "s";
   let bearing =
     Math.atan2(goal.x - q.x, q.z - goal.z) + (driving ? yaw : walkYaw);
-  $("task").innerHTML =
+  const taskHtml =
     "<small>" +
     mode.toUpperCase() +
     "　 /　 " +
@@ -3370,12 +4010,40 @@ function update(dt) {
     " m　<span class=mint>" +
     meal +
     "</span>";
-  $("prompt").innerHTML = action;
-  $("speed").innerHTML =
+  if (taskHtml !== lastTask) {
+    $("task").innerHTML = taskHtml;
+    lastTask = taskHtml;
+  }
+  if (actions.busy)
+    action = actions.delivering ? "Handing over order…" : "Please wait…";
+  if ($("prompt").textContent !== action) $("prompt").textContent = action;
+  if (matchMedia("(pointer:coarse)").matches) {
+    for (let b of $("touch").children) {
+      const k = b.dataset.control;
+      b.hidden = (k === "shift" && driving) || (k === "r" && !driving);
+      const label =
+        k === "e"
+          ? driving
+            ? "Exit"
+            : "Enter"
+          : k === "f"
+            ? "Use"
+            : k === " "
+              ? driving
+                ? "Brake"
+                : "Jump"
+              : null;
+      if (label && b.textContent !== label) b.textContent = label;
+    }
+  }
+
+  const speedHtml =
     "<b>" +
     (driving ? round(abs(v) * 3.6) + " km/h" : "ON FOOT") +
     "</b><br>Food " +
     round(hp) +
+    "%　•　Box " +
+    round(packaging) +
     "%　•　Heat " +
     round(temp) +
     "%<br><small>" +
@@ -3387,7 +4055,14 @@ function update(dt) {
     "　•　Fuel " +
     round(save.fuel) +
     "%";
-  drawMap(q, goal);
+  if (speedHtml !== lastSpeed) {
+    $("speed").innerHTML = speedHtml;
+    lastSpeed = speedHtml;
+  }
+  if (t >= mapAt) {
+    drawMap(q, goal);
+    mapAt = t + 0.066;
+  }
 }
 function pathTo(q, g) {
   let street = (p) =>
@@ -3450,6 +4125,7 @@ function drawMap(q, goal) {
   c.lineWidth = 1.5;
   c.stroke();
   for (let p of peers.values()) dot(p.obj.position, 3, "#e683ff");
+  for (let e of employees) if (e.g.visible) dot(e.g.position, 2, "#61f4b6");
   if (big) {
     c.font = "bold 4px Arial";
     c.fillStyle = "#ffeba9";
@@ -3480,7 +4156,88 @@ function drawMap(q, goal) {
   c.fill();
   c.restore();
 }
-let last = performance.now();
+sun.castShadow = true;
+sun.shadow.mapSize.set(1024, 1024);
+Object.assign(sun.shadow.camera, {
+  left: -27,
+  right: 27,
+  top: 27,
+  bottom: -27,
+  far: 172,
+});
+sun.shadow.camera.updateProjectionMatrix();
+sun.shadow.normalBias = 0.047;
+sun.shadow.bias = -0.00021;
+scene.add(sun.target);
+renderer.shadowMap.type = T.PCFShadowMap;
+scene.traverse((o) => {
+  if (o.isMesh && !o.material.transparent && !o.material.map) {
+    o.receiveShadow = true;
+    o.castShadow = o.material !== asphalt;
+  }
+});
+let last = performance.now(),
+  lastShadow = 0,
+  lastTask = "",
+  lastSpeed = "",
+  mapAt = 0,
+  lastMeter = 0,
+  frames = 0,
+  currentFPS = 0;
+const frustum = new T.Frustum(),
+  projection = new T.Matrix4(),
+  bounds = new T.Sphere();
+const mobile = matchMedia("(pointer:coarse)");
+function inView(pos, radius) {
+  bounds.center.copy(pos);
+  bounds.radius = radius;
+  return frustum.intersectsSphere(bounds);
+}
+function renderWorld(now) {
+  let q = active();
+  cam.updateMatrixWorld();
+  frustum.setFromProjectionMatrix(
+    projection.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse),
+  );
+  for (let b of blocks)
+    b.visible =
+      dist(b.position, q) < 116 &&
+      (dist(b.position, q) < 41 || inView(b.position, 30));
+  for (let b of chunks.values())
+    b.visible = dist(q, b.position) < 120 && inView(b.position, 37);
+  for (let a of actors)
+    if (a.g.visible && !inView(a.g.position, 4.6) && dist(q, a.g.position) > 11)
+      a.g.visible = false;
+  frames++;
+  if (now - lastMeter >= 1600) {
+    currentFPS = round((frames * 1000) / (now - lastMeter));
+    if (
+      lastMeter > 0 &&
+      save.quality === 2 &&
+      currentFPS < 55 &&
+      renderer.getPixelRatio() > 0.77
+    )
+      renderer.setPixelRatio(max(0.75, renderer.getPixelRatio() * 0.88));
+    lastMeter = now;
+    frames = 0;
+  }
+  renderer.shadowMap.enabled =
+    save.quality >= 2 &&
+    !dark &&
+    !rain &&
+    !matchMedia("(pointer:coarse)").matches;
+  renderer.shadowMap.autoUpdate = false;
+  if (renderer.shadowMap.enabled) {
+    sun.target.position.set(q.x, 0, q.z);
+    sun.position.x += q.x;
+    sun.position.z += q.z;
+    if (now - lastShadow > 100 || save.quality === 3) {
+      renderer.shadowMap.needsUpdate = true;
+      lastShadow = now;
+    }
+  }
+  renderer.render(scene, cam);
+}
 function tick(now) {
   poll();
   let dt = min(0.25, (now - last) / 1000);
@@ -3489,11 +4246,11 @@ function tick(now) {
   last = now;
   if (!paused()) {
     while (dt > 0.035 && !paused()) {
-      update(0.035);
+      update(0.035, false);
       dt -= 0.035;
     }
     if (!paused()) update(dt);
-    renderer.render(scene, cam);
+    renderWorld(now);
   } else if ($("showroom")) preview(dt);
   requestAnimationFrame(tick);
 }
